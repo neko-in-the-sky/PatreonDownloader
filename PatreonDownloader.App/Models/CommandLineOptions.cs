@@ -8,6 +8,8 @@ namespace PatreonDownloader.App.Models
     {
         [Option("url", Required = true, HelpText = "Url of the creator's page")]
         public string Url { get; set; }
+        [Option("posts", Required = false, HelpText = "Save all data of every post (title, publish date, contents, list of files, etc) into its own json file. Files for the posts from the pages previously saved with --json into the same directory will be created as well.", Default = false)]
+        public bool SavePosts { get; set; }
         [Option("descriptions", Required = false, HelpText = "Save post descriptions", Default = false)]
         public bool SaveDescriptions { get; set; }
         [Option("embeds", Required = false, HelpText = "Save embedded content metadata", Default = false)]
@@ -28,7 +30,7 @@ namespace PatreonDownloader.App.Models
         public bool SaveLogs { get; set; }
 
         [Option("file-exists-action", Required = false, HelpText = 
-            "What to do with files already existing on the disk.\r\nPossible options:\r\n" +
+            "What to do with files already existing on the disk. Does not affect files created by --json, those are always replaced.\r\nPossible options:\r\n" +
             "BackupIfDifferent: Check remote file size if enabled and available. If it's different, disabled or not available then download remote file and compare it with existing file, create a backup copy of old file if they are different.\r\n" +
             "ReplaceIfDifferent: Same as BackupIfDifferent, but the backup copy of the file will not be created.\r\n" +
             "AlwaysReplace: Always replace existing file. Warning: will result in increased bandwidth usage.\r\n" +

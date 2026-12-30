@@ -18,6 +18,10 @@ PatreonDownloader.App.exe --url #page url#. Page url should follow one of the fo
 * https://www.patreon.com/#creator_name#/posts
 #### Download all available files from creator into custom directory and save all possible data (post contents, embed metadata, cover and avatar, json responses)
 PatreonDownloader.App.exe --url #page url# --download-directory c:\downloads --descriptions --embeds --campaign-images --json
+#### Download all available files from creator and keep previous versions of edited posts
+PatreonDownloader.App.exe --url #page url# --download-directory c:\downloads --posts --campaign-images
+
+Every post is saved into its own json file. If the post was edited since the last run the old file is kept as a backup, this can be changed with --file-exists-action. Files of the posts which were deleted or are no longer accessible are not touched. If the directory contains pages saved with --json the posts from those pages will be saved as well.
 #### Show available commands and their descriptions
 PatreonDownloader.App.exe --help
 
@@ -33,7 +37,8 @@ See docs\BUILDING.md
 * Tested under Windows and Linux. Should work on any platform supported by .NET Core and Chromium browser.
 * Downloading files from posts
 * Downloading files from attachments
-* Saving html contents of posts
+* Saving contents of posts
+* Saving all data of every post into its own file, including previous versions of edited posts
 * Saving metadata of embedded content
 * Saving api responses (mostly for troubleshooting purposes)
 * External links extraction from post

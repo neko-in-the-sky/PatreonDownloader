@@ -154,6 +154,7 @@ namespace PatreonDownloader.App
                 UserAgent = "Patreon/126.9.0.15 (Android; Android 14; Scale/2.10)",
                 CookieContainer = null,
                 SaveAvatarAndCover = commandLineOptions.SaveAvatarAndCover,
+                SavePosts = commandLineOptions.SavePosts,
                 SaveDescriptions = commandLineOptions.SaveDescriptions,
                 SaveEmbeds = commandLineOptions.SaveEmbeds,
                 SaveJson = commandLineOptions.SaveJson,

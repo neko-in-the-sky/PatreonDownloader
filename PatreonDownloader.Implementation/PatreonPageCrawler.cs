@@ -63,6 +63,14 @@ namespace PatreonDownloader.Implementation
             List<ICrawledUrl> crawledUrls = new List<ICrawledUrl>();
             Random rnd = new Random(Guid.NewGuid().GetHashCode());
 
+            //Should be done before crawling because saved pages might be overwritten
+            if (_patreonDownloaderSettings.SavePosts)
+            {
+                int createdCount = await SavedPagesHelper.CreatePostFiles(_patreonDownloaderSettings, LoggingFunction);
+                if (createdCount > 0)
+                    LoggingFunction(LogMessageLevel.Information, $"Created {createdCount} post files from previously saved pages", null);
+            }
+
             if (_patreonDownloaderSettings.SaveAvatarAndCover)
             {
                 _logger.Debug("Adding avatar and cover...");
@@ -106,6 +114,7 @@ namespace PatreonDownloader.Implementation
             List<string> skippedIncludesList = new List<string>(); //List for all included data which current account doesn't have access to
 
             Root jsonRoot = JsonConvert.DeserializeObject<Root>(json);
+            PostDataPage postDataPage = _patreonDownloaderSettings.SavePosts ? new PostDataPage(json) : null;
 
             _logger.Debug("Parsing data entries...");
             foreach (var jsonEntry in jsonRoot.Data)
@@ -145,29 +154,31 @@ namespace PatreonDownloader.Implementation
                     PublishedAt = jsonEntry.Attributes.PublishedAt
                 };
 
-                string additionalFilesSaveDirectory = _patreonDownloaderSettings.DownloadDirectory;
-                if (_patreonDownloaderSettings.IsUseSubDirectories && 
-                    (_patreonDownloaderSettings.SaveDescriptions || 
-                     (jsonEntry.Attributes.Embed != null && _patreonDownloaderSettings.SaveEmbeds)
-                     )
-                    )
+                if (_patreonDownloaderSettings.SavePosts)
                 {
-                    additionalFilesSaveDirectory = Path.Combine(_patreonDownloaderSettings.DownloadDirectory, 
-                        PostSubdirectoryHelper.CreateNameFromPattern(entry, _patreonDownloaderSettings.SubDirectoryPattern, _patreonDownloaderSettings.MaxSubdirectoryNameLength));
-                    if (!Directory.Exists(additionalFilesSaveDirectory))
-                        Directory.CreateDirectory(additionalFilesSaveDirectory);
+                    try
+                    {
+                        await AdditionalFileHelper.Save(
+                            AdditionalFileHelper.GetPath(_patreonDownloaderSettings, entry, "post.json"),
+                            postDataPage.GetPostJson(jsonEntry.Id),
+                            _patreonDownloaderSettings.FileExistsAction, LoggingFunction, PostDataPage.GetComparableContents);
+                    }
+                    catch (Exception ex)
+                    {
+                        string msg = $"Unable to save post: {ex}";
+                        _logger.Error($"[{jsonEntry.Id}] {msg}");
+                        OnCrawlerMessage(new CrawlerMessageEventArgs(CrawlerMessageType.Error, msg, jsonEntry.Id));
+                    }
                 }
 
                 if (_patreonDownloaderSettings.SaveDescriptions)
                 {
                     try
                     {
-                        string filename = "description.json";
-                        if (!_patreonDownloaderSettings.IsUseSubDirectories)
-                            filename = $"{jsonEntry.Id}_{filename}";
-
-                        await File.WriteAllTextAsync(Path.Combine(additionalFilesSaveDirectory, filename),
-                            jsonEntry.Attributes.ContentJsonString);
+                        await AdditionalFileHelper.Save(
+                            AdditionalFileHelper.GetPath(_patreonDownloaderSettings, entry, "description.json"),
+                            jsonEntry.Attributes.ContentJsonString,
+                            _patreonDownloaderSettings.FileExistsAction, LoggingFunction);
                     }
                     catch (Exception ex)
                     {
@@ -184,13 +195,10 @@ namespace PatreonDownloader.Implementation
                         _logger.Debug($"[{jsonEntry.Id}] Embed found, metadata will be saved");
                         try
                         {
-                            string filename = "embed.txt";
-                            if (!_patreonDownloaderSettings.IsUseSubDirectories)
-                                filename = $"{jsonEntry.Id}_{filename}";
-
-                            await File.WriteAllTextAsync(
-                                Path.Combine(additionalFilesSaveDirectory, filename),
-                                jsonEntry.Attributes.Embed.ToString());
+                            await AdditionalFileHelper.Save(
+                                AdditionalFileHelper.GetPath(_patreonDownloaderSettings, entry, "embed.txt"),
+                                jsonEntry.Attributes.Embed.ToString(),
+                                _patreonDownloaderSettings.FileExistsAction, LoggingFunction);
                         }
                         catch (Exception ex)
                         {
@@ -399,6 +407,28 @@ namespace PatreonDownloader.Implementation
             }
 
             return new ParsingResult {CrawledUrls = crawledUrls, NextPage = jsonRoot.Links?.Next};
+        }
+
+        private void LoggingFunction(LogMessageLevel level, string message, Exception exception)
+        {
+            NLog.LogLevel logLevel = level switch
+            {
+                LogMessageLevel.Trace => NLog.LogLevel.Trace,
+                LogMessageLevel.Debug => NLog.LogLevel.Debug,
+                LogMessageLevel.Information => NLog.LogLevel.Info,
+                LogMessageLevel.Warning => NLog.LogLevel.Warn,
+                LogMessageLevel.Error => NLog.LogLevel.Error,
+                _ => NLog.LogLevel.Fatal
+            };
+            _logger.Log(logLevel, exception, message);
+
+            //Only messages passed through the event are visible to the user with default log level
+            if (logLevel == NLog.LogLevel.Info)
+                OnCrawlerMessage(new CrawlerMessageEventArgs(CrawlerMessageType.Info, message));
+            else if (logLevel == NLog.LogLevel.Warn)
+                OnCrawlerMessage(new CrawlerMessageEventArgs(CrawlerMessageType.Warning, message));
+            else if (logLevel > NLog.LogLevel.Warn)
+                OnCrawlerMessage(new CrawlerMessageEventArgs(CrawlerMessageType.Error, message));
         }
 
         private void OnPostCrawlStart(PostCrawlEventArgs e)

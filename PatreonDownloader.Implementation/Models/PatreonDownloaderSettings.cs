@@ -11,6 +11,11 @@ namespace PatreonDownloader.Implementation.Models
 {
     public record PatreonDownloaderSettings : UniversalDownloaderPlatformSettings, IPuppeteerSettings
     {
+        /// <summary>
+        /// Save all data of every post into its own file
+        /// </summary>
+        public bool SavePosts { get; init; }
+
         public bool SaveDescriptions { get; init; }
 
         public bool SaveEmbeds { get; init; }
@@ -57,6 +62,7 @@ namespace PatreonDownloader.Implementation.Models
 
         public PatreonDownloaderSettings()
         {
+            SavePosts = true;
             SaveDescriptions = true;
             SaveEmbeds = true;
             SaveJson = true;
