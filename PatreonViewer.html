@@ -1,0 +1,785 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No network access at all: everything is read from the folder you pick. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Patreon Archive Viewer</title>
+<style>
+:root {
+  --bg: #f5f4f1; --surface: #ffffff; --surface-2: #efede8; --text: #1c1c1e; --muted: #6a6a70;
+  --border: #e2dfd8; --accent: #c2410c; --accent-text: #ffffff; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
+  --overlay: rgba(10,10,12,.92); --chip: rgba(0,0,0,.62); --chip-text: #fff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131315; --surface: #1d1d21; --surface-2: #26262b; --text: #ececf0; --muted: #9b9ba4;
+    --border: #2f2f36; --accent: #fb923c; --accent-text: #1a1a1a; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body.noscroll { overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
+
+/* top bar */
+.topbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  padding: 10px 16px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border); }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; margin-right: auto; min-width: 0; }
+.brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.controls input, .controls select { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; }
+.controls input { width: min(260px, 60vw); }
+.btn { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px;
+  padding: 8px 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
+.btn.ghost { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.btn:focus-visible, .card:focus-visible, .gallery button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main { max-width: 1400px; margin: 0 auto; padding: 16px; }
+
+/* welcome */
+.welcome { max-width: 640px; margin: 8vh auto; text-align: center; }
+.welcome h1 { font-size: 28px; margin: 0 0 8px; }
+.welcome p { color: var(--muted); margin: 6px 0; }
+.drop { margin-top: 24px; border: 2px dashed var(--border); border-radius: 16px; padding: 40px 20px; background: var(--surface); }
+.drop.over { border-color: var(--accent); }
+.drop .btn { font-size: 16px; padding: 10px 18px; }
+.small { font-size: 13px; color: var(--muted); }
+.error { color: #dc2626; }
+
+/* banner + stats */
+.banner { height: 180px; border-radius: 14px; overflow: hidden; margin-bottom: 14px; background: var(--surface-2); }
+.banner img { width: 100%; height: 100%; object-fit: cover; }
+.stats { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+
+/* grid */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+.year { grid-column: 1 / -1; margin: 14px 0 0; font-size: 20px; }
+.year small { color: var(--muted); font-weight: 400; font-size: 14px; }
+.card { background: var(--surface); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); cursor: pointer;
+  display: flex; flex-direction: column; transition: transform .12s ease; }
+.card:hover { transform: translateY(-2px); }
+.thumb { position: relative; aspect-ratio: 4 / 3; background: var(--surface-2); overflow: hidden; }
+.thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .2s; }
+.thumb .loaded { opacity: 1; }
+.thumb .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; color: var(--muted); font-size: 13px; text-align: center; }
+.badges { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.badge { background: var(--chip); color: var(--chip-text); font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+.card .meta { padding: 10px 12px 12px; }
+.card h3 { margin: 0; font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.empty { color: var(--muted); text-align: center; padding: 40px 0; grid-column: 1 / -1; }
+
+/* detail */
+.detail { position: fixed; inset: 0; z-index: 10; background: var(--bg); overflow-y: auto; }
+.detail-nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; align-items: center; padding: 10px 16px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+.detail-nav .spacer { flex: 1; }
+.detail-nav .pos { color: var(--muted); font-size: 13px; }
+article.post { max-width: 960px; margin: 0 auto; padding: 20px 16px 60px; }
+article.post h1 { font-size: clamp(22px, 4vw, 32px); line-height: 1.2; margin: 0 0 6px; }
+.post .sub { color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
+.tier { display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; font-size: 13px; }
+.body { margin: 18px 0; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.body p { margin: 0 0 .8em; }
+.body blockquote { border-left: 3px solid var(--border); margin: 0 0 .8em; padding-left: 12px; color: var(--muted); }
+.section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 26px 0 10px; }
+figure { margin: 0 0 18px; }
+figure video, figure audio { width: 100%; max-height: 80vh; background: #000; border-radius: 10px; display: block; }
+figure audio { background: transparent; }
+figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; color: var(--muted); font-size: 13px; margin-top: 6px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.gallery.single { grid-template-columns: 1fr; }
+.gallery button { border: 0; padding: 0; background: var(--surface-2); border-radius: 10px; overflow: hidden; cursor: zoom-in; display: block; }
+.gallery img { width: 100%; display: block; }
+.gallery:not(.single) img { aspect-ratio: 1; object-fit: cover; }
+.gallery.single img { max-height: 85vh; object-fit: contain; }
+.files { list-style: none; padding: 0; margin: 0; }
+.files li { display: flex; gap: 10px; align-items: center; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+.files li span { flex: 1; overflow-wrap: anywhere; }
+.poll { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin: 18px 0; }
+.poll h3 { margin: 0 0 10px; font-size: 16px; }
+.poll .choice { position: relative; padding: 8px 10px; border-radius: 8px; margin-bottom: 6px; background: var(--surface-2); overflow: hidden; display: flex; justify-content: space-between; gap: 10px; }
+.poll .bar { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.poll .choice span { position: relative; }
+.versions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; font-size: 14px; color: var(--muted); }
+.versions select { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; color: var(--text); max-width: 100%; }
+.embed { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin: 18px 0; overflow-wrap: anywhere; }
+.embed p { margin: 4px 0 0; }
+
+/* lightbox */
+.lightbox { position: fixed; inset: 0; z-index: 20; background: var(--overlay); display: flex; align-items: center; justify-content: center; }
+.lightbox img { max-width: 96vw; max-height: 92vh; object-fit: contain; }
+.lb-btn { position: absolute; background: rgba(255,255,255,.12); color: #fff; border: 0; border-radius: 999px; width: 44px; height: 44px; font-size: 22px; cursor: pointer; }
+.lb-btn:hover { background: rgba(255,255,255,.25); }
+.lb-close { top: 14px; right: 14px; }
+.lb-prev { left: 14px; top: 50%; transform: translateY(-50%); }
+.lb-next { right: 14px; top: 50%; transform: translateY(-50%); }
+.lb-count { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; color: #ddd; font-size: 13px; }
+
+@media (max-width: 600px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .controls { width: 100%; }
+  .controls input { flex: 1; width: auto; }
+  .banner { height: 110px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><img id="avatar" alt="" hidden><span id="campaignName">Patreon archive</span></div>
+  <div class="controls" id="controls" hidden>
+    <input type="search" id="q" placeholder="Search posts…" aria-label="Search posts">
+    <select id="filter" aria-label="Filter posts">
+      <option value="all">All posts</option>
+      <option value="video">With video</option>
+      <option value="images">With images</option>
+      <option value="poll">Polls</option>
+      <option value="text">Text only</option>
+      <option value="edited">Edited posts</option>
+    </select>
+    <select id="sort" aria-label="Sort posts">
+      <option value="new">Newest first</option>
+      <option value="old">Oldest first</option>
+      <option value="title">Title A–Z</option>
+    </select>
+  </div>
+  <label class="btn ghost" for="picker" id="reopen" hidden>Open another folder</label>
+  <input type="file" id="picker" webkitdirectory directory multiple hidden>
+</header>
+
+<main>
+  <section class="welcome" id="welcome">
+    <h1>Patreon Archive Viewer</h1>
+    <p>Open the folder that contains the <code>…_post.json</code> or <code>page_1.json</code> files and the media.</p>
+    <p class="small">The files are read by your browser on this computer. This page makes no network requests, so nothing is sent anywhere.
+      Your browser may say “upload”. The files still stay on this computer.</p>
+    <div class="drop" id="drop">
+      <label class="btn" for="picker">Choose folder</label>
+      <p class="small">or drag the folder here</p>
+      <p id="status" class="small" role="status"></p>
+    </div>
+  </section>
+
+  <div class="banner" id="banner" hidden></div>
+  <p class="stats" id="stats"></p>
+  <section class="grid" id="grid" aria-label="Posts"></section>
+</main>
+
+<div class="detail" id="detail" hidden role="dialog" aria-modal="true" aria-label="Post">
+  <div class="detail-nav">
+    <button class="btn ghost" id="back">← All posts</button>
+    <span class="spacer"></span>
+    <span class="pos" id="pos"></span>
+    <button class="btn ghost" id="prev" aria-label="Previous post">‹ Newer</button>
+    <button class="btn ghost" id="next" aria-label="Next post">Older ›</button>
+  </div>
+  <article class="post" id="post"></article>
+</div>
+
+<div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Image viewer">
+  <img id="lbImg" alt="">
+  <button class="lb-btn lb-close" id="lbClose" aria-label="Close">×</button>
+  <button class="lb-btn lb-prev" id="lbPrev" aria-label="Previous image">‹</button>
+  <button class="lb-btn lb-next" id="lbNext" aria-label="Next image">›</button>
+  <div class="lb-count" id="lbCount"></div>
+</div>
+
+<script>
+'use strict';
+
+/* ---------------- helpers ---------------- */
+const $ = s => document.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
+  return e;
+}
+const arr = x => Array.isArray(x) ? x : (x == null ? [] : [x]);
+const str = x => typeof x === 'string' ? x : '';
+const num0 = x => typeof x === 'number' && isFinite(x) ? x : 0;
+const isHttp = u => typeof u === 'string' && /^https?:\/\//i.test(u);
+const VIDEO = /\.(mp4|m4v|webm|mov|ogv|mkv)$/i;
+const IMAGE = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
+const AUDIO = /\.(mp3|m4a|wav|ogg|oga|flac|aac|opus)$/i;
+const byName = (a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true });
+
+function humanSize(n) {
+  const u = ['B', 'KB', 'MB', 'GB']; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n) + ' ' + u[i];
+}
+const fmtDate = d => d ? d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+
+/* blob URLs for local files (revoked when another folder is opened) */
+let urlMap = new WeakMap(), thumbMap = new WeakMap();
+const blobUrls = new Set();
+function objUrl(file) {
+  let u = urlMap.get(file);
+  if (!u) { u = URL.createObjectURL(file); urlMap.set(file, u); blobUrls.add(u); }
+  return u;
+}
+
+/* ---------------- loading ---------------- */
+let S = null;          // the loaded archive
+let view = [];         // posts currently shown in the grid (filtered + sorted)
+
+function classify(file, rest) {
+  let m;
+  if (/^description\.json$/i.test(rest)) return { kind: 'description', file };
+  if (/^post\.json$/i.test(rest)) return { kind: 'post', file, replaced: Infinity };
+  if ((m = /^post_old_(\d+)\.json$/i.exec(rest))) return { kind: 'post', file, replaced: +m[1] * 1000 }; // backup of an edited post
+  if ((m = /^post_(.+)$/i.exec(rest))) return { kind: 'cover', file, name: m[1] };
+  if ((m = /^media_(\d+)_(.+)$/i.exec(rest))) return { kind: 'media', id: m[1], file, name: m[2] };
+  if ((m = /^attachment_(\d+)_(.+)$/i.exec(rest))) return { kind: 'attachment', id: m[1], file, name: m[2] };
+  return { kind: 'other', file, name: rest };
+}
+
+const incMap = list => new Map(arr(list).filter(x => x && x.type && x.id != null).map(x => [x.type + ':' + x.id, x]));
+
+/* <id>_post.json and its backups, newest first: { raw, inc, replaced } */
+async function readVersions(items) {
+  const out = []; let bad = 0;
+  await Promise.all(items.filter(i => i.kind === 'post').map(async i => {
+    try {
+      const j = JSON.parse(await i.file.text());
+      if (!j.data || !j.data.attributes) throw 0;
+      out.push({ raw: j.data, inc: incMap(j.included), replaced: i.replaced });
+    } catch { bad++; }
+  }));
+  return { versions: out.sort((a, b) => b.replaced - a.replaced), bad };
+}
+
+async function loadFiles(list) {
+  const files = Array.from(list).filter(f => f && f.name && !f.name.startsWith('.'));
+  const status = $('#status');
+  if (!files.length) { status.textContent = 'That folder looks empty.'; status.className = 'small error'; return; }
+  status.className = 'small'; status.textContent = `Reading ${files.length} files…`;
+
+  for (const u of blobUrls) URL.revokeObjectURL(u);
+  blobUrls.clear(); urlMap = new WeakMap(); thumbMap = new WeakMap();
+
+  const included = new Map(), raw = new Map(), groups = new Map(), misc = [];
+  const pageNum = f => +(/\d+/.exec(f.name) || [0])[0];
+  const pages = files.filter(f => /^page_\d+\.json$/i.test(f.name)).sort((a, b) => pageNum(a) - pageNum(b));
+  let badPages = 0;
+  for (const pf of pages) {
+    let j;
+    try { j = JSON.parse(await pf.text()); } catch { badPages++; continue; }
+    for (const [k, inc] of incMap(j && j.included)) included.set(k, inc);
+    for (const d of arr(j && j.data)) if (d && d.id != null && (!d.type || d.type === 'post')) raw.set(String(d.id), d);
+  }
+  for (const f of files) {
+    const m = /^(\d{5,})_(.+)$/.exec(f.name);
+    if (!m) { misc.push(f); continue; }
+    if (!groups.has(m[1])) groups.set(m[1], []);
+    groups.get(m[1]).push(classify(f, m[2]));
+  }
+
+  // A post file wins over the pages: the pages might already have the post without its contents if it was hidden later
+  const posts = [];
+  let campaign = [...included.values()].find(x => x.type === 'campaign');
+  for (const id of new Set([...raw.keys(), ...groups.keys()])) {
+    const items = groups.get(id) || [];
+    const { versions, bad } = await readVersions(items);
+    badPages += bad;
+    if (!versions.length) versions.push({ raw: raw.get(id), inc: included, replaced: Infinity });
+    const built = [];
+    for (const v of versions) {
+      built.push(Object.assign(await buildPost(id, v.raw, items, v.inc, built.length > 0), { replaced: v.replaced }));
+      campaign = campaign || [...v.inc.values()].find(x => x.type === 'campaign');
+    }
+    const p = built[0];
+    p.versions = built;
+    p.search = built.map(v => v.search).join(' ');
+    posts.push(p);
+  }
+
+  if (!posts.length) {
+    status.className = 'small error';
+    status.textContent = 'No Patreon posts found here. Pick the folder that contains the …_post.json or page_1.json files and the media files.';
+    return;
+  }
+
+  const miscImages = misc.filter(f => IMAGE.test(f.name));
+  S = {
+    posts, byId: new Map(posts.map(p => [p.id, p])), fileCount: files.length, badPages,
+    name: str(campaign && campaign.attributes && campaign.attributes.name).trim(),
+    cover: miscImages.find(f => /^\d{1,4}_cover_/i.test(f.name)) || null,
+    avatar: miscImages.find(f => /^\d{1,4}_(?!cover_)/i.test(f.name)) || null,
+  };
+  showArchive();
+}
+
+async function buildPost(id, raw, items, inc, isOld = false) {
+  const a = (raw && raw.attributes) || {}, rel = (raw && raw.relationships) || {};
+  const get = (type, rid) => rid == null ? null : inc.get(type + ':' + rid) || null;
+  const p = {
+    id, inJson: !!raw,
+    title: str(a.title).trim() || 'Untitled post',
+    date: a.published_at ? new Date(a.published_at) : null,
+    postType: str(a.post_type),
+    url: isHttp(a.url) ? a.url : null,
+    likes: num0(a.like_count), comments: num0(a.comment_count),
+  };
+  if (p.date && isNaN(p.date)) p.date = null;
+  if (a.embed && typeof a.embed === 'object' && (isHttp(a.embed.url) || str(a.embed.subject)))
+    p.embed = { url: isHttp(a.embed.url) ? a.embed.url : null, title: str(a.embed.subject).trim(), provider: str(a.embed.provider), text: str(a.embed.description).trim() };
+
+  items = items.map(i => ({ ...i })); // labels differ between versions
+  // an old version shows only the files it had; without its own text it must not borrow the current one
+  if (isOld) {
+    const own = new Set(Object.values(rel).flatMap(x => arr(x && x.data)).filter(d => d && d.type === 'media').map(d => String(d.id)));
+    items = items.filter(i => i.kind !== 'description' && (!i.id || own.has(i.id)));
+  }
+
+  // text: content_json_string → <id>_description.json → HTML content → teaser
+  let doc = null;
+  if (typeof a.content_json_string === 'string') { try { doc = JSON.parse(a.content_json_string); } catch {} }
+  const desc = items.find(i => i.kind === 'description');
+  if (!doc && desc) { try { doc = JSON.parse(await desc.file.text()); } catch {} }
+  p.doc = doc && typeof doc === 'object' ? doc : null;
+  p.html = !p.doc && typeof a.content === 'string' && a.content.trim() ? a.content : null;
+  p.teaser = !p.doc && !p.html ? str(a.teaser_text) : '';
+  p.text = p.doc ? docText(p.doc) : p.html ? htmlText(p.html) : p.teaser;
+
+  // files
+  const order = [...arr(a.post_metadata && a.post_metadata.image_order),
+                 ...arr(rel.images && rel.images.data).map(d => d && d.id)].map(String);
+  const rank = i => { const r = order.indexOf(i.id); return r < 0 ? 1e9 : r; };
+  const media = items.filter(i => i.kind === 'media').sort((x, y) => rank(x) - rank(y) || byName(x, y));
+  const covers = items.filter(i => i.kind === 'cover' && IMAGE.test(i.file.name)).sort(byName);
+  const atts = items.filter(i => i.kind === 'attachment' || i.kind === 'other').sort(byName);
+  const all = [...media, ...atts];
+  for (const it of all) {
+    const m = get('media', it.id), fn = m && m.attributes && m.attributes.file_name;
+    it.label = typeof fn === 'string' && fn.trim() ? fn : it.name;
+  }
+  p.images = media.filter(i => IMAGE.test(i.file.name));
+  if (!p.images.length) p.images = covers.slice(0, 1);
+  p.attImages = atts.filter(i => IMAGE.test(i.file.name));
+  p.videos = all.filter(i => VIDEO.test(i.file.name));
+  p.audios = all.filter(i => AUDIO.test(i.file.name));
+  p.others = atts.filter(i => !IMAGE.test(i.file.name) && !VIDEO.test(i.file.name) && !AUDIO.test(i.file.name));
+  p.thumb = (covers[0] || p.images[0] || p.attImages[0] || {}).file || null;
+  p.thumbVideo = !p.thumb && p.videos[0] ? p.videos[0].file : null;
+
+  // tiers (access rule → tier → reward title), fallback to minimum pledge
+  const tiers = new Set();
+  for (const r of arr(rel.access_rules && rel.access_rules.data)) {
+    const rule = r && get(r.type || 'access-rule', r.id);
+    const t = rule && rule.relationships && rule.relationships.tier && rule.relationships.tier.data;
+    const reward = t && get(t.type || 'reward', t.id);
+    const title = reward && reward.attributes && str(reward.attributes.title).trim();
+    if (title) tiers.add(title);
+  }
+  p.tiers = [...tiers];
+  p.minCents = typeof a.min_cents_pledged_to_view === 'number' ? a.min_cents_pledged_to_view : null;
+
+  // poll
+  const pd = rel.poll && rel.poll.data;
+  const poll = pd && get(pd.type || 'poll', pd.id);
+  if (poll) {
+    const pa = poll.attributes || {};
+    const choices = arr(poll.relationships && poll.relationships.choices && poll.relationships.choices.data)
+      .map(c => c && get(c.type || 'poll_choice', c.id)).filter(Boolean)
+      .map(c => ({ text: str(c.attributes && c.attributes.text_content), n: num0(c.attributes && c.attributes.num_responses), pos: num0(c.attributes && c.attributes.position) }))
+      .sort((x, y) => x.pos - y.pos);
+    p.poll = { q: str(pa.question_text), total: num0(pa.num_responses), choices };
+  }
+
+  p.hasVideo = p.videos.length > 0;
+  p.hasImages = p.images.length + p.attImages.length > 0;
+  p.isPoll = p.postType === 'poll' || !!p.poll;
+  p.isText = !p.isPoll && !p.hasVideo && !p.hasImages && !p.audios.length && !p.others.length;
+  p.search = [p.title, p.text, p.embed ? [p.embed.title, p.embed.text, p.embed.url].join(' ') : '', ...all.map(i => i.label)].join(' ').toLowerCase();
+  return p;
+}
+
+/* ---------------- post text (Patreon's ProseMirror-style JSON) ---------------- */
+function docText(n) {
+  if (Array.isArray(n)) return n.map(docText).join(' ');
+  if (!n || typeof n !== 'object') return '';
+  return (typeof n.text === 'string' ? n.text : '') + (n.content ? ' ' + docText(n.content) : '');
+}
+function linkify(text, parent) {
+  const parts = text.split(/(https?:\/\/[^\s<>"]+)/g);
+  parts.forEach((s, i) => {
+    if (!s) return;
+    if (i % 2) parent.append(el('a', { href: s, target: '_blank', rel: 'noopener noreferrer', text: s }));
+    else parent.append(s);
+  });
+}
+function renderDoc(n, parent) {
+  if (Array.isArray(n)) { n.forEach(c => renderDoc(c, parent)); return; }
+  if (!n || typeof n !== 'object') return;
+  const kids = target => renderDoc(n.content, target);
+  let e;
+  switch (n.type) {
+    case 'doc': kids(parent); return;
+    case 'paragraph': e = el('p'); kids(e); if (!e.childNodes.length) e.append(el('br')); break;
+    case 'heading': e = el('h' + Math.min(4, Math.max(2, (n.attrs && n.attrs.level || 1) + 1))); kids(e); break;
+    case 'hardBreak': e = el('br'); break;
+    case 'horizontalRule': e = el('hr'); break;
+    case 'blockquote': e = el('blockquote'); kids(e); break;
+    case 'bulletList': e = el('ul'); kids(e); break;
+    case 'orderedList': e = el('ol'); kids(e); break;
+    case 'listItem': e = el('li'); kids(e); break;
+    case 'codeBlock': e = el('pre'); e.append(el('code', { text: docText(n.content) })); break;
+    case 'text': {
+      let node = el('span'); linkify(str(n.text), node);
+      for (const m of arr(n.marks)) {
+        const t = m && m.type;
+        let w = null;
+        if (t === 'link' && isHttp(m.attrs && m.attrs.href)) {
+          w = el('a', { href: m.attrs.href, target: '_blank', rel: 'noopener noreferrer' });
+          node = el('span', { text: str(n.text) }); // no nested links
+        } else if (t === 'bold' || t === 'strong') w = el('strong');
+        else if (t === 'italic' || t === 'em') w = el('em');
+        else if (t === 'underline') w = el('u');
+        else if (t === 'strike') w = el('s');
+        else if (t === 'code') w = el('code');
+        if (w) { w.append(node); node = w; }
+      }
+      parent.append(node); return;
+    }
+    default:
+      if (n.content) { kids(parent); return; }
+      if (typeof n.text === 'string') { linkify(n.text, parent); return; }
+      return;
+  }
+  parent.append(e);
+}
+
+/* HTML content (older posts): rebuilt through an allow-list, so no scripts or remote images */
+const ALLOWED = new Set(['P','BR','B','STRONG','I','EM','U','S','A','UL','OL','LI','BLOCKQUOTE','H1','H2','H3','H4','H5','H6','SPAN','DIV','CODE','PRE','HR']);
+function htmlText(html) { return new DOMParser().parseFromString(html, 'text/html').body.textContent || ''; }
+function sanitizeInto(html, parent) {
+  const src = new DOMParser().parseFromString(html, 'text/html').body;
+  (function copy(from, to) {
+    for (const n of from.childNodes) {
+      if (n.nodeType === 3) { to.append(n.textContent); continue; }
+      if (n.nodeType !== 1) continue;
+      if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|TEMPLATE)$/.test(n.tagName)) continue;
+      if (!ALLOWED.has(n.tagName)) { copy(n, to); continue; }
+      const e = document.createElement(n.tagName);
+      if (n.tagName === 'A' && isHttp(n.getAttribute('href'))) { e.href = n.getAttribute('href'); e.target = '_blank'; e.rel = 'noopener noreferrer'; }
+      copy(n, e); to.append(e);
+    }
+  })(src, parent);
+}
+
+/* ---------------- thumbnails (downscaled so big PNGs don't slow the grid) ---------------- */
+const queue = []; let active = 0;
+function wantThumb(file, img) { queue.push([file, img]); pump(); }
+function pump() {
+  while (active < 3 && queue.length) {
+    const [file, img] = queue.shift(); active++;
+    makeThumb(file).then(u => { img.src = u; }).finally(() => { active--; pump(); });
+  }
+}
+async function makeThumb(file) {
+  let u = thumbMap.get(file);
+  if (u) return u;
+  try {
+    if (/\.gif$/i.test(file.name)) throw 0; // keep GIFs animated
+    let bmp;
+    try { bmp = await createImageBitmap(file, { resizeWidth: 480, resizeQuality: 'medium' }); }
+    catch { bmp = await createImageBitmap(file); }
+    const scale = Math.min(1, 480 / bmp.width);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close && bmp.close();
+    let blob = await new Promise(r => c.toBlob(r, 'image/webp', 0.85));
+    if (!blob || blob.type !== 'image/webp') blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    u = URL.createObjectURL(blob); blobUrls.add(u);
+  } catch { u = objUrl(file); }
+  thumbMap.set(file, u);
+  return u;
+}
+const observer = new IntersectionObserver(entries => {
+  for (const en of entries) {
+    if (!en.isIntersecting) continue;
+    observer.unobserve(en.target);
+    const p = S && S.byId.get(en.target.dataset.id);
+    if (!p) continue;
+    if (p.thumb) {
+      const img = el('img', { alt: '', decoding: 'async', onload: e => e.target.classList.add('loaded') });
+      en.target.prepend(img); wantThumb(p.thumb, img);
+    } else if (p.thumbVideo) {
+      const v = el('video', { muted: true, preload: 'metadata', playsinline: true, src: objUrl(p.thumbVideo) + '#t=0.5',
+        onloadeddata: e => e.target.classList.add('loaded') });
+      v.muted = true; en.target.prepend(v);
+    }
+  }
+}, { rootMargin: '400px' });
+
+/* ---------------- grid ---------------- */
+function showArchive() {
+  $('#welcome').hidden = true;
+  $('#controls').hidden = false; $('#reopen').hidden = false;
+  document.title = (S.name || 'Patreon archive') + ' · Archive Viewer';
+  $('#campaignName').textContent = S.name || 'Patreon archive';
+  const av = $('#avatar');
+  if (S.avatar) { av.src = objUrl(S.avatar); av.hidden = false; } else av.hidden = true;
+  const banner = $('#banner');
+  banner.replaceChildren();
+  if (S.cover) { banner.append(el('img', { src: objUrl(S.cover), alt: '' })); banner.hidden = false; } else banner.hidden = true;
+  $('#q').value = ''; $('#filter').value = 'all'; $('#sort').value = 'new';
+  renderGrid();
+  route();
+}
+
+function renderGrid() {
+  const q = $('#q').value.trim().toLowerCase();
+  const terms = q ? q.split(/\s+/) : [];
+  const f = $('#filter').value, sort = $('#sort').value;
+  view = S.posts.filter(p =>
+    (f === 'all' || (f === 'video' && p.hasVideo) || (f === 'images' && p.hasImages) || (f === 'poll' && p.isPoll) || (f === 'text' && p.isText) || (f === 'edited' && p.versions.length > 1)) &&
+    terms.every(t => p.search.includes(t)));
+  const t = p => p.date ? p.date.getTime() : 0;
+  if (sort === 'title') view.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+  else view.sort((a, b) => sort === 'new' ? t(b) - t(a) : t(a) - t(b));
+
+  const dates = S.posts.map(p => p.date).filter(Boolean).sort((a, b) => a - b);
+  const range = dates.length ? ` · ${dates[0].getFullYear()}–${dates[dates.length - 1].getFullYear()}` : '';
+  const shown = view.length === S.posts.length ? `${S.posts.length} posts` : `${view.length} of ${S.posts.length} posts`;
+  $('#stats').textContent = `${shown} · ${S.fileCount} files${range}` + (S.badPages ? ` · ${S.badPages} JSON file(s) could not be read` : '');
+
+  const grid = $('#grid');
+  observer.disconnect();
+  grid.replaceChildren();
+  if (!view.length) { grid.append(el('p', { class: 'empty', text: 'No posts match.' })); return; }
+
+  const byYear = sort !== 'title';
+  const counts = {};
+  if (byYear) for (const p of view) { const y = p.date ? p.date.getFullYear() : 'Undated'; counts[y] = (counts[y] || 0) + 1; }
+  let lastYear = null;
+  const frag = document.createDocumentFragment();
+  for (const p of view) {
+    if (byYear) {
+      const y = p.date ? p.date.getFullYear() : 'Undated';
+      if (y !== lastYear) { frag.append(el('h2', { class: 'year' }, String(y) + ' ', el('small', { text: `${counts[y]} posts` }))); lastYear = y; }
+    }
+    frag.append(card(p));
+  }
+  grid.append(frag);
+  grid.querySelectorAll('.thumb').forEach(t => observer.observe(t));
+}
+
+function card(p) {
+  const badges = [];
+  if (p.hasVideo) badges.push('▶ ' + (p.videos.length > 1 ? p.videos.length + ' videos' : 'Video'));
+  const ni = p.images.length + p.attImages.length;
+  if (ni > 1) badges.push(ni + ' images');
+  if (p.isPoll) badges.push('Poll');
+  if (p.isText && !p.isPoll) badges.push('Text');
+  if (p.versions.length > 1) badges.push('Edited');
+  const ph = (!p.thumb && !p.thumbVideo) ? el('div', { class: 'ph', text: p.text ? p.text.slice(0, 160) : p.title }) : null;
+  const sub = [fmtDate(p.date), p.tiers[0] || (p.minCents ? `$${(p.minCents / 100).toFixed(p.minCents % 100 ? 2 : 0)}+` : '')].filter(Boolean).join(' · ');
+  const c = el('div', { class: 'card', tabindex: 0, role: 'link', 'aria-label': p.title,
+      onclick: () => openPost(p.id), onkeydown: e => { if (e.key === 'Enter') openPost(p.id); } },
+    el('div', { class: 'thumb', 'data-id': p.id }, ph, el('div', { class: 'badges' }, badges.map(b => el('span', { class: 'badge', text: b })))),
+    el('div', { class: 'meta' }, el('h3', { text: p.title }), el('div', { class: 'sub', text: sub })));
+  return c;
+}
+
+/* ---------------- post page ---------------- */
+let current = null;
+function openPost(id) { location.hash = 'post=' + encodeURIComponent(id); }
+function closePost() { if (location.hash) history.pushState('', '', location.pathname + location.search); route(); }
+
+function route() {
+  const m = /^#post=(.+)$/.exec(location.hash);
+  const p = m && S && S.byId.get(decodeURIComponent(m[1]));
+  if (!p) {
+    if (current) {
+      const id = current.id; current = null;
+      $('#post').replaceChildren(); $('#detail').hidden = true; document.body.classList.remove('noscroll');
+      const t = document.querySelector(`.thumb[data-id="${CSS.escape(id)}"]`);
+      if (t) t.parentElement.focus({ preventScroll: false });
+    }
+    return;
+  }
+  current = p;
+  renderPost(p);
+  $('#detail').hidden = false; document.body.classList.add('noscroll');
+  $('#detail').scrollTop = 0;
+  $('#back').focus({ preventScroll: true });
+}
+
+function neighbours(p) {
+  const list = view.includes(p) ? view : S.posts;
+  const i = list.indexOf(p);
+  return { i, n: list.length, prev: list[i - 1] || null, next: list[i + 1] || null };
+}
+
+function renderPost(post, version = 0) {
+  const nb = neighbours(post);
+  const p = post.versions[version];
+  const sort = $('#sort').value;
+  $('#prev').textContent = sort === 'old' ? '‹ Older' : sort === 'title' ? '‹ Previous' : '‹ Newer';
+  $('#next').textContent = sort === 'old' ? 'Newer ›' : sort === 'title' ? 'Next ›' : 'Older ›';
+  $('#prev').disabled = !nb.prev; $('#next').disabled = !nb.next;
+  $('#pos').textContent = `${nb.i + 1} / ${nb.n}`;
+
+  const a = $('#post');
+  a.replaceChildren();
+  a.append(el('h1', { text: p.title }));
+  const sub = el('div', { class: 'sub' });
+  if (p.date) sub.append(el('time', { datetime: p.date.toISOString(), text: fmtDate(p.date) }));
+  for (const t of p.tiers) sub.append(el('span', { class: 'tier', text: t }));
+  if (!p.tiers.length && p.minCents) sub.append(el('span', { class: 'tier', text: `$${(p.minCents / 100).toFixed(p.minCents % 100 ? 2 : 0)}+ patrons` }));
+  if (p.likes) sub.append(el('span', { text: `♥ ${p.likes}` }));
+  if (p.comments) sub.append(el('span', { text: `💬 ${p.comments}` }));
+  if (p.url) sub.append(el('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open on Patreon ↗' }));
+  a.append(sub);
+
+  if (post.versions.length > 1) {
+    const time = v => new Date(v.replaced).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const pick = el('select', { id: 'version', 'aria-label': 'Version of the post', onchange: e => { renderPost(post, +e.target.value); $('#version').focus(); } },
+      post.versions.map((v, i) => el('option', { value: i, selected: i === version,
+        text: v.replaced === Infinity ? 'Latest version' : `Replaced ${time(v)}` })));
+    a.append(el('div', { class: 'versions' }, 'This post was edited.', pick));
+  }
+
+  const body = el('div', { class: 'body' });
+  if (p.doc) renderDoc(p.doc, body);
+  else if (p.html) sanitizeInto(p.html, body);
+  else if (p.teaser) linkify(p.teaser, body);
+  while (body.lastElementChild && !body.lastElementChild.textContent.trim()) body.lastElementChild.remove();
+  if (body.textContent.trim()) a.append(body);
+
+  if (p.embed) {
+    const e = p.embed, name = e.title || e.url;
+    a.append(el('div', { class: 'embed' },
+      e.url ? el('a', { href: e.url, target: '_blank', rel: 'noopener noreferrer', text: name }) : el('strong', { text: name }),
+      e.provider && el('span', { class: 'small', text: ' · ' + e.provider }),
+      e.text && el('p', { class: 'small', text: e.text })));
+  }
+
+  if (p.poll) {
+    const box = el('div', { class: 'poll' }, el('h3', { text: p.poll.q || 'Poll' }));
+    const total = p.poll.total || p.poll.choices.reduce((s, c) => s + c.n, 0);
+    for (const c of p.poll.choices) {
+      const pct = total ? Math.round(100 * c.n / total) : 0;
+      const row = el('div', { class: 'choice' }, el('div', { class: 'bar' }), el('span', { text: c.text }), el('span', { text: `${pct}% · ${c.n}` }));
+      row.firstChild.style.width = pct + '%';
+      box.append(row);
+    }
+    if (total) box.append(el('div', { class: 'small', text: `${total} votes` }));
+    a.append(box);
+  }
+
+  const caption = it => el('figcaption', {}, el('span', { text: it.label }), el('span', { text: humanSize(it.file.size) }),
+    el('a', { href: objUrl(it.file), download: it.label, text: 'Save a copy' }));
+
+  for (const v of p.videos)
+    a.append(el('figure', {}, el('video', { controls: true, preload: 'metadata', playsinline: true, src: objUrl(v.file) }), caption(v)));
+  for (const s of p.audios)
+    a.append(el('figure', {}, el('audio', { controls: true, preload: 'metadata', src: objUrl(s.file) }), caption(s)));
+
+  const imgs = [...p.images, ...p.attImages];
+  if (imgs.length) {
+    if (p.videos.length || p.audios.length) a.append(el('h2', { class: 'section-title', text: imgs.length > 1 ? `Images (${imgs.length})` : 'Image' }));
+    const g = el('div', { class: 'gallery' + (imgs.length === 1 ? ' single' : '') });
+    imgs.forEach((it, i) => g.append(el('button', { 'aria-label': 'View ' + it.label, onclick: () => openLightbox(imgs, i) },
+      el('img', { src: objUrl(it.file), alt: it.label, loading: 'lazy', decoding: 'async' }))));
+    a.append(g);
+  }
+
+  if (p.others.length) {
+    a.append(el('h2', { class: 'section-title', text: 'Files' }));
+    a.append(el('ul', { class: 'files' }, p.others.map(it => el('li', {},
+      el('span', { text: it.label }), el('span', { class: 'small', text: humanSize(it.file.size) }),
+      el('a', { class: 'btn ghost', href: objUrl(it.file), download: it.label, text: 'Save' })))));
+  }
+
+  if (!p.inJson) a.append(el('p', { class: 'small', text: 'This post has files but no entry in the …_post.json or page_N.json files, so its title and text are missing.' }));
+}
+
+/* ---------------- lightbox ---------------- */
+let lb = null;
+function openLightbox(items, i) { lb = { items, i }; showLb(); $('#lightbox').hidden = false; $('#lbClose').focus(); }
+function showLb() {
+  const it = lb.items[lb.i];
+  $('#lbImg').src = objUrl(it.file); $('#lbImg').alt = it.label;
+  $('#lbCount').textContent = lb.items.length > 1 ? `${lb.i + 1} / ${lb.items.length} · ${it.label}` : it.label;
+  $('#lbPrev').hidden = $('#lbNext').hidden = lb.items.length < 2;
+}
+function stepLb(d) { lb.i = (lb.i + d + lb.items.length) % lb.items.length; showLb(); }
+function closeLb() { lb = null; $('#lightbox').hidden = true; $('#lbImg').removeAttribute('src'); }
+
+/* ---------------- events ---------------- */
+$('#picker').addEventListener('change', e => { loadFiles(e.target.files); e.target.value = ''; });
+let qTimer;
+$('#q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(renderGrid, 150); });
+$('#filter').addEventListener('change', renderGrid);
+$('#sort').addEventListener('change', renderGrid);
+$('#back').addEventListener('click', closePost);
+$('#prev').addEventListener('click', () => { const n = neighbours(current).prev; if (n) openPost(n.id); });
+$('#next').addEventListener('click', () => { const n = neighbours(current).next; if (n) openPost(n.id); });
+$('#lbClose').addEventListener('click', closeLb);
+$('#lbPrev').addEventListener('click', () => stepLb(-1));
+$('#lbNext').addEventListener('click', () => stepLb(1));
+$('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox') closeLb(); });
+window.addEventListener('hashchange', route);
+
+document.addEventListener('keydown', e => {
+  if (lb) {
+    if (e.key === 'Escape') closeLb();
+    else if (e.key === 'ArrowLeft') stepLb(-1);
+    else if (e.key === 'ArrowRight') stepLb(1);
+    return;
+  }
+  if (!current) return;
+  const tag = e.target.tagName;
+  if (tag === 'INPUT' || tag === 'VIDEO' || tag === 'AUDIO' || tag === 'SELECT') return;
+  if (e.key === 'Escape') closePost();
+  else if (e.key === 'ArrowLeft') $('#prev').click();
+  else if (e.key === 'ArrowRight') $('#next').click();
+});
+
+/* drag & drop a folder */
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'dragend'].forEach(t => document.addEventListener(t, () => drop.classList.remove('over')));
+document.addEventListener('drop', async e => {
+  e.preventDefault(); drop.classList.remove('over');
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) { loadFiles(e.dataTransfer.files); return; }
+  const out = [];
+  async function walk(entry) {
+    if (entry.isFile) out.push(await new Promise((res, rej) => entry.file(res, rej)));
+    else if (entry.isDirectory) {
+      const r = entry.createReader(); let batch;
+      do { batch = await new Promise((res, rej) => r.readEntries(res, rej)); for (const x of batch) await walk(x); } while (batch.length);
+    }
+  }
+  $('#status').textContent = 'Collecting files…';
+  for (const en of entries) await walk(en);
+  loadFiles(out);
+});
+
+// Exposed so the page can also be driven by a script (used for testing with fake data).
+window.loadArchiveFiles = loadFiles;
+</script>
+</body>
+</html>
